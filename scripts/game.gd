@@ -3,171 +3,243 @@ extends Node2D
 const GOLD := Color("#e2b65e")
 const CREAM := Color("#f0dfbd")
 const PLAYER_COLORS := [Color("#d93636"), Color("#2875d5"), Color("#3b9b55"), Color("#e0bd35"), Color("#9b59b6"), Color("#27a7a7"), Color("#d47a35"), Color("#d7d7d7")]
-const UNIT_MOVE_SPEED := 115.0
-const UNIT_TAP_RADIUS := 28.0
+const TILE_W := 48.0
+const TILE_H := 24.0
+const UNIT_SPEED := 115.0
+const BUILDINGS := {
+    "Barracks": {"texture":"barracks", "cost":1200, "size":Vector2(1.8, 1.8)},
+    "Tower": {"texture":"watch_tower", "cost":600, "size":Vector2(1.15, 1.6)},
+    "Stable": {"texture":"stable", "cost":1500, "size":Vector2(1.8, 1.8)},
+    "Workshop": {"texture":"siege_workshop", "cost":1800, "size":Vector2(1.9, 1.9)}
+}
 
 var settings: Dictionary = {}
 var map_data: Dictionary = {}
-var map_sprite: Sprite2D
 var camera: Camera2D
-var world_markers: Node2D
-var units_container: Node2D
+var terrain_layer: TerrainLayer
+var buildings_layer: Node2D
+var units_layer: Node2D
 var hud_layer: CanvasLayer
 var gold_label: Label
-var status_label: Label
-var selection_label: Label
 var units_label: Label
-var zoom_value := 1.0
-var drag_active := false
-var last_pointer := Vector2.ZERO
+var selection_label: Label
+var status_label: Label
+var build_panel: PanelContainer
+var gold := 10000
+var zoom_value := 0.75
+var selected_unit: BattleUnit
+var selected_building: BattleBuilding
+var build_mode := ""
 var touch_points: Dictionary = {}
 var pinch_distance := 0.0
-var mouse_press_position := Vector2.ZERO
-var touch_press_position := Vector2.ZERO
-var selected_unit: BattleUnit
+var touch_start := Vector2.ZERO
+var touch_moved := false
+var mouse_down := false
+var mouse_start := Vector2.ZERO
+var player_spawn := Vector2i(12, 25)
 
 func _ready() -> void:
     settings = get_node("/root/MapSession").get_meta("skirmish_settings", {})
     map_data = settings.get("map_data", {})
+    if map_data.is_empty():
+        var file := FileAccess.open("res://assets/official_frontier_map.json", FileAccess.READ)
+        if file:
+            var parsed = JSON.parse_string(file.get_as_text())
+            if parsed is Dictionary:
+                map_data = parsed
+    gold = int(settings.get("starting_gold", 10000))
+    _find_player_spawn()
     _build_world()
     _build_hud()
+    _create_starting_bases()
     _spawn_test_units()
     _update_hud()
+    call_deferred("_center_on_player")
 
-func _build_world() -> void:
-    var preview_path := str(settings.get("map_preview", "res://assets/official_frontier_map.png"))
-    var texture: Texture2D = load(preview_path) if ResourceLoader.exists(preview_path) else load("res://assets/official_frontier_map.png")
-    map_sprite = Sprite2D.new()
-    map_sprite.texture = texture
-    map_sprite.centered = true
-    add_child(map_sprite)
-
-    camera = Camera2D.new()
-    camera.position = Vector2.ZERO
-    camera.zoom = Vector2.ONE
-    camera.position_smoothing_enabled = false
-    add_child(camera)
-    camera.make_current()
-
-    world_markers = Node2D.new()
-    add_child(world_markers)
-    units_container = Node2D.new()
-    add_child(units_container)
-    _draw_spawn_markers()
-
-func _draw_spawn_markers() -> void:
-    for child in world_markers.get_children():
-        child.queue_free()
-    var spawns: Array = map_data.get("spawns", [])
-    var players: Array = settings.get("players", [])
-    var map_width := maxf(float(map_data.get("width", 126) - 1), 1.0)
-    var map_height := maxf(float(map_data.get("height", 126) - 1), 1.0)
-    var texture_size := map_sprite.texture.get_size() if map_sprite.texture else Vector2(1024, 1024)
-    for i in range(spawns.size()):
-        var spawn: Dictionary = spawns[i]
-        var marker := Marker.new()
-        marker.position = _map_cell_to_world(float(spawn.get("x", 0)), float(spawn.get("y", 0)), map_width, map_height, texture_size)
-        marker.player_number = i + 1
-        marker.tint = Color("#d8ad55")
-        for p in players:
-            if p.get("type", "Open") != "Open" and int(p.get("spawn", -1)) == i:
-                var color_index := int(p.get("color", 0)) % PLAYER_COLORS.size()
-                marker.tint = PLAYER_COLORS[color_index]
-                marker.is_human = p.get("type", "") == "Human"
-                marker.faction_name = str(p.get("faction", ""))
-                break
-        world_markers.add_child(marker)
-
-func _map_cell_to_world(x: float, y: float, map_width: float, map_height: float, texture_size: Vector2) -> Vector2:
-    return Vector2((x / map_width - 0.5) * texture_size.x, (y / map_height - 0.5) * texture_size.y)
-
-func _get_human_spawn_position() -> Vector2:
+func _find_player_spawn() -> void:
     var players: Array = settings.get("players", [])
     var spawns: Array = map_data.get("spawns", [])
     for player in players:
         if player.get("type", "") == "Human":
-            var spawn_index := int(player.get("spawn", -1))
-            if spawn_index >= 0 and spawn_index < spawns.size():
-                var spawn: Dictionary = spawns[spawn_index]
-                var map_width := maxf(float(map_data.get("width", 126) - 1), 1.0)
-                var map_height := maxf(float(map_data.get("height", 126) - 1), 1.0)
-                var texture_size := map_sprite.texture.get_size() if map_sprite.texture else Vector2(1024, 1024)
-                return _map_cell_to_world(float(spawn.get("x", 0)), float(spawn.get("y", 0)), map_width, map_height, texture_size)
-    return Vector2.ZERO
+            var index := int(player.get("spawn", 0))
+            if index >= 0 and index < spawns.size():
+                player_spawn = Vector2i(int(spawns[index].get("x", 12)), int(spawns[index].get("y", 25)))
+                return
+
+func _build_world() -> void:
+    terrain_layer = TerrainLayer.new()
+    terrain_layer.map_data = map_data
+    add_child(terrain_layer)
+    buildings_layer = Node2D.new()
+    add_child(buildings_layer)
+    units_layer = Node2D.new()
+    add_child(units_layer)
+    camera = Camera2D.new()
+    camera.zoom = Vector2.ONE * zoom_value
+    add_child(camera)
+    camera.make_current()
+
+func _create_starting_bases() -> void:
+    var players: Array = settings.get("players", [])
+    var spawns: Array = map_data.get("spawns", [])
+    for player in players:
+        if player.get("type", "Open") == "Open":
+            continue
+        var index := int(player.get("spawn", -1))
+        if index < 0 or index >= spawns.size():
+            continue
+        var spawn: Dictionary = spawns[index]
+        var base := Vector2i(int(spawn.get("x", 0)), int(spawn.get("y", 0)))
+        var color_index := int(player.get("color", index)) % PLAYER_COLORS.size()
+        var tint: Color = PLAYER_COLORS[color_index]
+        _add_building("Palace", "town_center", base, tint, index, 0, false)
+        _add_building("Gold Mine", "gold", base + Vector2i(3, 0), tint, index, 0, false)
+        _add_building("Barracks", "barracks", base + Vector2i(0, 4), tint, index, 0, false)
+
+func _add_building(building_name: String, texture_key: String, tile: Vector2i, tint: Color, owner_index: int, cost: int, charge: bool = true) -> void:
+    if charge and gold < cost:
+        _set_status("Not enough gold to build %s." % building_name)
+        return
+    if charge:
+        gold -= cost
+    var building := BattleBuilding.new()
+    building.building_name = building_name
+    building.texture_key = texture_key
+    building.owner_index = owner_index
+    building.owner_color = tint
+    building.tile_position = tile
+    building.position = _tile_to_world(tile.x, tile.y)
+    buildings_layer.add_child(building)
+    _update_hud()
 
 func _spawn_test_units() -> void:
-    var base_position := _get_human_spawn_position()
-    var unit := BattleUnit.new()
-    unit.unit_name = "Swordsman"
-    unit.owner_color = PLAYER_COLORS[0]
-    unit.position = base_position + Vector2(35, 38)
-    units_container.add_child(unit)
-    var second := BattleUnit.new()
-    second.unit_name = "Swordsman"
-    second.owner_color = PLAYER_COLORS[0]
-    second.position = base_position + Vector2(-8, 48)
-    units_container.add_child(second)
-    var third := BattleUnit.new()
-    third.unit_name = "Swordsman"
-    third.owner_color = PLAYER_COLORS[0]
-    third.position = base_position + Vector2(62, 65)
-    units_container.add_child(third)
+    var base := _tile_to_world(player_spawn.x, player_spawn.y)
+    for i in range(3):
+        var unit := BattleUnit.new()
+        unit.position = base + Vector2(-34.0 + float(i) * 34.0, 76.0 + float(i % 2) * 15.0)
+        units_layer.add_child(unit)
 
-class Marker:
+func _tile_to_world(x: float, y: float) -> Vector2:
+    return Vector2((x - y) * TILE_W * 0.5, (x + y) * TILE_H * 0.5)
+
+func _center_on_player() -> void:
+    camera.position = _tile_to_world(player_spawn.x, player_spawn.y + 4)
+    camera.zoom = Vector2.ONE * zoom_value
+
+class TerrainLayer:
     extends Node2D
-    var player_number := 1
-    var tint := Color("#d8ad55")
-    var is_human := false
-    var faction_name := ""
+    var map_data: Dictionary = {}
+    var object_textures: Dictionary = {}
+    var terrain_colors := {
+        "Grass": Color("#87965b"), "Dirt": Color("#98724d"), "Path": Color("#b89a68"),
+        "Rocky": Color("#777866"), "Water": Color("#477f91"), "Deep Water": Color("#28586e"),
+        "Sand": Color("#c7b078"), "Forest": Color("#526d43"), "Hill": Color("#788653")
+    }
+
+    func _ready() -> void:
+        for key in ["tree_small","tree_medium","tree_large","palm_tree","pine_tree","coconut","bamboo","dead_tree","bush","flower","flower_tree","stone","small_rock","large_rock","rock_hill","green_hill","mountain","mountain_green","bridge","waterfall","stream","pond","town_center","house","barracks","gold","watch_tower","stable","siege_workshop","pagoda","stupa","temple","castle","fortress","stone_wall","gate","rice_paddy","stilt_house"]:
+            var path := "res://assets/objects/%s.png" % key
+            if ResourceLoader.exists(path):
+                object_textures[key] = load(path)
+        queue_redraw()
+
+    func _tile_color(name: String, x: int, y: int) -> Color:
+        var base: Color = terrain_colors.get(name, terrain_colors["Grass"])
+        var variation := float((x * 17 + y * 31) % 9) * 0.006
+        return base.lightened(variation)
+
+    func _iso(x: float, y: float) -> Vector2:
+        return Vector2((x - y) * TILE_W * 0.5, (x + y) * TILE_H * 0.5)
 
     func _draw() -> void:
-        draw_circle(Vector2(0, 3), 18, Color(0, 0, 0, 0.45))
-        draw_circle(Vector2.ZERO, 15, Color("#21140e"))
-        draw_circle(Vector2.ZERO, 11, tint)
-        draw_arc(Vector2.ZERO, 12, 0, TAU, 32, Color("#fff0c8"), 2)
-        var font := ThemeDB.fallback_font
-        var label := str(player_number)
-        var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-        draw_string(font, Vector2(-width * 0.5, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
-        if is_human:
-            draw_arc(Vector2.ZERO, 20, 0, TAU, 32, Color("#fff0b2"), 2)
+        var width := int(map_data.get("width", 126))
+        var height := int(map_data.get("height", 126))
+        var terrain: Dictionary = map_data.get("terrain", {})
+        var half := Vector2(TILE_W * 0.5, TILE_H * 0.5)
+        for diagonal in range(width + height - 1):
+            var min_x := maxi(0, diagonal - height + 1)
+            var max_x := mini(width - 1, diagonal)
+            for x in range(min_x, max_x + 1):
+                var y := diagonal - x
+                var kind := str(terrain.get("%d,%d" % [x, y], "Grass"))
+                var center := _iso(float(x), float(y))
+                var points := PackedVector2Array([center + Vector2(0, -half.y), center + Vector2(half.x, 0), center + Vector2(0, half.y), center + Vector2(-half.x, 0)])
+                draw_colored_polygon(points, _tile_color(kind, x, y))
+                draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), Color(0.12, 0.15, 0.10, 0.12), 0.65)
+        var objects: Array = map_data.get("objects", [])
+        var sorted_objects := objects.duplicate(true)
+        sorted_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("x", 0)) + int(a.get("y", 0)) < int(b.get("x", 0)) + int(b.get("y", 0)))
+        for obj in sorted_objects:
+            var name := str(obj.get("type", ""))
+            var key := name.to_lower().replace(" ", "_").replace("(", "").replace(")", "")
+            if key == "tree_(small)": key = "tree_small"
+            if key == "tree_(medium)": key = "tree_medium"
+            if key == "tree_(large)": key = "tree_large"
+            var texture: Texture2D = object_textures.get(key)
+            if texture == null:
+                continue
+            var center := _iso(float(obj.get("x", 0)) + 0.5, float(obj.get("y", 0)) + 0.5)
+            var draw_size := Vector2(42, 54)
+            if "tree" in key or "palm" in key or "pine" in key or "mountain" in key or "hill" in key:
+                draw_size = Vector2(62, 78)
+            if key == "bridge": draw_size = Vector2(180, 52)
+            draw_texture_rect(texture, Rect2(center - Vector2(draw_size.x * 0.5, draw_size.y * 0.82), draw_size), false)
+
+class BattleBuilding:
+    extends Node2D
+    var building_name := "Building"
+    var texture_key := "town_center"
+    var owner_index := 0
+    var owner_color := Color("#d93636")
+    var tile_position := Vector2i.ZERO
+    var hp := 1000
+    var max_hp := 1000
+    var texture: Texture2D
+
+    func _ready() -> void:
+        var path := "res://assets/objects/%s.png" % texture_key
+        if ResourceLoader.exists(path):
+            texture = load(path)
+        queue_redraw()
+
+    func _draw() -> void:
+        draw_circle(Vector2(0, 5), 25, Color(0, 0, 0, 0.24))
+        if texture:
+            var draw_size := Vector2(76, 78)
+            if texture_key == "gold": draw_size = Vector2(58, 48)
+            if texture_key == "watch_tower": draw_size = Vector2(52, 82)
+            draw_texture_rect(texture, Rect2(Vector2(-draw_size.x * 0.5, -draw_size.y * 0.78), draw_size), false)
+        else:
+            draw_colored_polygon(PackedVector2Array([Vector2(0,-34),Vector2(30,-12),Vector2(0,10),Vector2(-30,-12)]), owner_color)
+        draw_rect(Rect2(-22, -48, 44, 5), Color("#21140e"))
+        draw_rect(Rect2(-21, -47, 42.0 * float(hp) / float(max_hp), 3), Color("#65c96e"))
 
 class BattleUnit:
     extends Node2D
-    const MOVE_SPEED := 115.0
-    var unit_name := "Swordsman"
-    var owner_color := Color("#d93636")
+    var move_target := Vector2.ZERO
+    var has_target := false
+    var is_selected := false
     var hp := 180
     var max_hp := 180
-    var move_target := Vector2.ZERO
-    var has_move_target := false
-    var is_selected := false
 
     func _process(delta: float) -> void:
-        if has_move_target:
+        if has_target:
             var offset := move_target - position
-            if offset.length() <= 3.0:
+            if offset.length() < 3.0:
                 position = move_target
-                has_move_target = false
+                has_target = false
             else:
-                position += offset.normalized() * minf(MOVE_SPEED * delta, offset.length())
+                position += offset.normalized() * minf(UNIT_SPEED * delta, offset.length())
             queue_redraw()
 
-    func move_to(destination: Vector2) -> void:
-        move_target = destination
-        has_move_target = true
-
     func _draw() -> void:
-        if has_move_target:
-            draw_arc(move_target - position, 8, 0, TAU, 20, Color("#f4df9b"), 2)
-        draw_circle(Vector2(0, 4), 15, Color(0, 0, 0, 0.35))
-        draw_circle(Vector2.ZERO, 12, owner_color.darkened(0.25))
-        draw_circle(Vector2(0, -2), 8, Color("#e9d6b5"))
-        draw_line(Vector2(-5, -9), Vector2(5, -9), Color("#fff0c8"), 2)
-        draw_rect(Rect2(-13, -22, 26, 4), Color("#291b16"))
-        draw_rect(Rect2(-12, -21, 24.0 * float(hp) / float(max_hp), 2), Color("#61c66b"))
+        draw_circle(Vector2(0, 5), 13, Color(0,0,0,0.3))
+        draw_colored_polygon(PackedVector2Array([Vector2(0,-17),Vector2(10,-3),Vector2(0,10),Vector2(-10,-3)]), Color("#a98a61"))
+        draw_circle(Vector2(0,-9), 5, Color("#e8cda4"))
+        draw_rect(Rect2(-12,-25,24,4), Color("#21140e"))
+        draw_rect(Rect2(-11,-24,22.0 * float(hp) / float(max_hp),2), Color("#68cb6c"))
         if is_selected:
-            draw_arc(Vector2(0, 4), 18, 0, TAU, 32, Color("#fff1a8"), 2.5)
+            draw_arc(Vector2(0,5), 17, 0, TAU, 32, Color("#fff0a8"), 2)
 
 func _build_hud() -> void:
     hud_layer = CanvasLayer.new()
@@ -175,38 +247,34 @@ func _build_hud() -> void:
     var root := Control.new()
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     hud_layer.add_child(root)
-
     var top := PanelContainer.new()
     top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-    top.offset_bottom = 54
+    top.offset_bottom = 52
     top.add_theme_stylebox_override("panel", _panel_style())
     root.add_child(top)
-    var top_row := HBoxContainer.new()
-    top_row.add_theme_constant_override("separation", 12)
-    top.add_child(top_row)
+    var row := HBoxContainer.new()
+    top.add_child(row)
     var title := Label.new()
-    title.text = "♛  BURMA: LAST KINGS"
+    title.text = "♛ BURMA: LAST KINGS"
     title.add_theme_color_override("font_color", GOLD)
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    top_row.add_child(title)
+    row.add_child(title)
     gold_label = Label.new()
-    gold_label.add_theme_color_override("font_color", Color("#f5d77e"))
-    top_row.add_child(gold_label)
+    gold_label.add_theme_color_override("font_color", GOLD)
+    row.add_child(gold_label)
     units_label = Label.new()
-    units_label.text = "UNITS  3 / 180"
+    units_label.text = "UNITS 3 / 180"
     units_label.add_theme_color_override("font_color", CREAM)
-    top_row.add_child(units_label)
-    _add_button(top_row, "Ⅱ MENU", _open_pause_menu, 92)
+    row.add_child(units_label)
+    _button(row, "Ⅱ MENU", _open_pause_menu, 84)
 
     selection_label = Label.new()
-    selection_label.text = "No unit selected"
     selection_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
     selection_label.offset_left = 12
     selection_label.offset_right = -12
-    selection_label.offset_top = -112
+    selection_label.offset_top = -116
     selection_label.offset_bottom = -82
     selection_label.add_theme_color_override("font_color", Color("#fff0c8"))
-    selection_label.add_theme_font_size_override("font_size", 15)
     root.add_child(selection_label)
 
     var bottom := PanelContainer.new()
@@ -215,48 +283,83 @@ func _build_hud() -> void:
     bottom.add_theme_stylebox_override("panel", _panel_style())
     root.add_child(bottom)
     var bottom_row := HBoxContainer.new()
-    bottom_row.add_theme_constant_override("separation", 8)
     bottom.add_child(bottom_row)
     var map_name := Label.new()
-    map_name.text = str(settings.get("map_name", "Battlefield"))
+    map_name.text = str(map_data.get("name", settings.get("map_name", "River Crown Valley")))
     map_name.add_theme_color_override("font_color", GOLD)
     map_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     bottom_row.add_child(map_name)
-    _add_button(bottom_row, "−", func(): _change_zoom(-0.15), 44)
-    _add_button(bottom_row, "+", func(): _change_zoom(0.15), 44)
-    _add_button(bottom_row, "CENTER", _center_camera, 82)
+    _button(bottom_row, "BUILD", _toggle_build_panel, 72)
+    _button(bottom_row, "−", func(): _change_zoom(1.0 / 1.2), 38)
+    _button(bottom_row, "+", func(): _change_zoom(1.2), 38)
+    _button(bottom_row, "CENTER", _center_camera, 72)
 
     status_label = Label.new()
-    status_label.text = "Tap unit: select  •  Tap ground: move  •  Drag: camera"
+    status_label.text = "Tap unit to select • tap ground to move • two fingers to zoom"
     status_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-    status_label.offset_left = 12
-    status_label.offset_bottom = -82
+    status_label.offset_left = 10
+    status_label.offset_bottom = -80
     status_label.add_theme_color_override("font_color", CREAM)
-    status_label.add_theme_font_size_override("font_size", 12)
+    status_label.add_theme_font_size_override("font_size", 11)
     root.add_child(status_label)
+    _build_build_panel(root)
+
+func _build_build_panel(root: Control) -> void:
+    build_panel = PanelContainer.new()
+    build_panel.visible = false
+    build_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+    build_panel.offset_left = -210
+    build_panel.offset_top = -250
+    build_panel.offset_right = -8
+    build_panel.offset_bottom = -82
+    build_panel.add_theme_stylebox_override("panel", _panel_style())
+    root.add_child(build_panel)
+    var list := VBoxContainer.new()
+    build_panel.add_child(list)
+    var heading := Label.new()
+    heading.text = "BUILD STRUCTURE"
+    heading.add_theme_color_override("font_color", GOLD)
+    list.add_child(heading)
+    for name in BUILDINGS:
+        var data: Dictionary = BUILDINGS[name]
+        _button(list, "%s  •  %s G" % [name, _format_gold(int(data.cost))], func(): _choose_building(name), 180)
+
+func _toggle_build_panel() -> void:
+    build_panel.visible = not build_panel.visible
+    if build_panel.visible:
+        _set_status("Choose a structure, then tap a clear land tile.")
+
+func _choose_building(name: String) -> void:
+    build_mode = name
+    build_panel.visible = false
+    _set_status("Place %s: tap an open land tile. Tap BUILD to cancel." % name)
 
 func _panel_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
-    style.bg_color = Color("#21140e", 0.94)
+    style.bg_color = Color("#21140e", 0.96)
     style.border_color = Color("#9b6b32")
     style.set_border_width_all(1)
     style.set_corner_radius_all(6)
-    style.content_margin_left = 10
-    style.content_margin_right = 10
+    style.content_margin_left = 8
+    style.content_margin_right = 8
     style.content_margin_top = 5
     style.content_margin_bottom = 5
     return style
 
-func _add_button(parent: Node, text_value: String, callback: Callable, width: float) -> void:
+func _button(parent: Node, label: String, callback: Callable, width: float = 0) -> Button:
     var button := Button.new()
-    button.text = text_value
-    button.custom_minimum_size = Vector2(width, 38)
+    button.text = label
+    button.custom_minimum_size = Vector2(width, 34)
+    button.add_theme_font_size_override("font_size", 10)
     button.pressed.connect(callback)
     parent.add_child(button)
+    return button
 
 func _update_hud() -> void:
     if is_instance_valid(gold_label):
-        gold_label.text = "GOLD  %s" % _format_gold(int(settings.get("starting_gold", 10000)))
+        gold_label.text = "GOLD %s" % _format_gold(gold)
+    if is_instance_valid(units_label):
+        units_label.text = "UNITS %d / 180" % units_layer.get_child_count()
 
 func _format_gold(value: int) -> String:
     var raw := str(value)
@@ -266,90 +369,146 @@ func _format_gold(value: int) -> String:
         raw = raw.substr(0, raw.length() - 3)
     return raw + result
 
-func _change_zoom(amount: float) -> void:
-    zoom_value = clampf(zoom_value + amount, 0.55, 2.2)
-    camera.zoom = Vector2.ONE * zoom_value
-
-func _center_camera() -> void:
-    camera.position = Vector2.ZERO
-    zoom_value = 1.0
-    camera.zoom = Vector2.ONE
+func _set_status(message: String) -> void:
+    if is_instance_valid(status_label):
+        status_label.text = message
 
 func _screen_to_world(screen_position: Vector2) -> Vector2:
     return get_canvas_transform().affine_inverse() * screen_position
 
-func _select_or_move(screen_position: Vector2) -> void:
-    var world_position := _screen_to_world(screen_position)
+func _handle_tap(screen_position: Vector2) -> void:
+    var world := _screen_to_world(screen_position)
+    if not build_mode.is_empty():
+        _place_building(world)
+        return
     var tapped_unit: BattleUnit
-    var closest_distance := UNIT_TAP_RADIUS
-    for child in units_container.get_children():
+    var tapped_building: BattleBuilding
+    var closest := 28.0
+    for child in units_layer.get_children():
         var unit := child as BattleUnit
-        var distance := unit.position.distance_to(world_position)
-        if distance < closest_distance:
-            closest_distance = distance
+        var distance := unit.position.distance_to(world)
+        if distance < closest:
+            closest = distance
             tapped_unit = unit
-    if tapped_unit != null:
-        if is_instance_valid(selected_unit):
-            selected_unit.is_selected = false
-            selected_unit.queue_redraw()
+            tapped_building = null
+    for child in buildings_layer.get_children():
+        var building := child as BattleBuilding
+        var distance := building.position.distance_to(world)
+        if distance < 34.0 and distance < closest + 8.0:
+            tapped_building = building
+            tapped_unit = null
+            closest = distance
+    _clear_selection()
+    if tapped_unit:
         selected_unit = tapped_unit
         selected_unit.is_selected = true
         selected_unit.queue_redraw()
-        selection_label.text = "%s  •  HP %d / %d" % [selected_unit.unit_name, selected_unit.hp, selected_unit.max_hp]
-    elif is_instance_valid(selected_unit):
-        selected_unit.move_to(world_position)
-        selection_label.text = "%s  •  Moving" % selected_unit.unit_name
+        selection_label.text = "Swordsman  •  HP %d / %d  •  Player Unit" % [selected_unit.hp, selected_unit.max_hp]
+        _set_status("Unit selected. Tap a walkable tile to move.")
+    elif tapped_building:
+        selected_building = tapped_building
+        selection_label.text = "%s  •  HP %d / %d" % [selected_building.building_name, selected_building.hp, selected_building.max_hp]
+        _set_status("Building selected.")
+    elif selected_unit:
+        selected_unit.move_target = world
+        selected_unit.has_target = true
+        _set_status("Unit moving to destination.")
+    elif selected_building:
+        selected_building = null
+
+func _clear_selection() -> void:
+    if is_instance_valid(selected_unit):
+        selected_unit.is_selected = false
+        selected_unit.queue_redraw()
+    selected_unit = null
+    selected_building = null
+
+func _place_building(world: Vector2) -> void:
+    var x := int(round((world.x / (TILE_W * 0.5) + world.y / (TILE_H * 0.5)) * 0.5))
+    var y := int(round((world.y / (TILE_H * 0.5) - world.x / (TILE_W * 0.5)) * 0.5))
+    var width := int(map_data.get("width", 126))
+    var height := int(map_data.get("height", 126))
+    if x < 0 or y < 0 or x >= width or y >= height:
+        _set_status("Outside map boundary.")
+        return
+    var terrain: Dictionary = map_data.get("terrain", {})
+    var kind := str(terrain.get("%d,%d" % [x, y], "Grass"))
+    if kind in ["Water", "Deep Water"]:
+        _set_status("Cannot build on water.")
+        return
+    for child in buildings_layer.get_children():
+        var existing := child as BattleBuilding
+        if existing.tile_position.distance_to(Vector2i(x, y)) < 2.0:
+            _set_status("That building site is occupied.")
+            return
+    var data: Dictionary = BUILDINGS[build_mode]
+    var texture_key := str(data.texture)
+    _add_building(build_mode, texture_key, Vector2i(x, y), PLAYER_COLORS[0], 0, int(data.cost), true)
+    build_mode = ""
+    _set_status("Construction placed. (Prototype: instant placement)")
+    _update_hud()
+
+func _change_zoom(factor: float) -> void:
+    zoom_value = clampf(zoom_value * factor, 0.35, 1.8)
+    camera.zoom = Vector2.ONE * zoom_value
+
+func _zoom_at_screen(screen_position: Vector2, factor: float) -> void:
+    var world_before := _screen_to_world(screen_position)
+    zoom_value = clampf(zoom_value * factor, 0.35, 1.8)
+    camera.zoom = Vector2.ONE * zoom_value
+    var viewport_center := get_viewport_rect().size * 0.5
+    camera.position = world_before - (screen_position - viewport_center) / zoom_value
+
+func _center_camera() -> void:
+    _center_on_player()
 
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventMouseButton:
         if event.button_index == MOUSE_BUTTON_LEFT:
             if event.pressed:
-                drag_active = true
-                mouse_press_position = event.position
-                last_pointer = event.position
+                mouse_down = true
+                mouse_start = event.position
             else:
-                if drag_active and mouse_press_position.distance_to(event.position) < 10.0:
-                    _select_or_move(event.position)
-                drag_active = false
+                if mouse_down and mouse_start.distance_to(event.position) < 10.0:
+                    _handle_tap(event.position)
+                mouse_down = false
         elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-            _change_zoom(0.1)
+            _zoom_at_screen(event.position, 1.12)
         elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-            _change_zoom(-0.1)
-    elif event is InputEventMouseMotion and drag_active:
+            _zoom_at_screen(event.position, 1.0 / 1.12)
+    elif event is InputEventMouseMotion and mouse_down:
         camera.position -= event.relative / zoom_value
     elif event is InputEventScreenTouch:
         if event.pressed:
             touch_points[event.index] = event.position
-            if touch_points.size() == 2:
+            if touch_points.size() == 1:
+                touch_start = event.position
+                touch_moved = false
+            elif touch_points.size() == 2:
                 var points: Array = touch_points.values()
                 pinch_distance = points[0].distance_to(points[1])
-            elif touch_points.size() == 1:
-                touch_press_position = event.position
-                last_pointer = event.position
         else:
-            if touch_points.has(event.index) and touch_points.size() == 1 and touch_press_position.distance_to(event.position) < 12.0:
-                _select_or_move(event.position)
+            if touch_points.has(event.index) and touch_points.size() == 1 and not touch_moved and touch_start.distance_to(event.position) < 14.0:
+                _handle_tap(event.position)
             touch_points.erase(event.index)
             if touch_points.size() < 2:
                 pinch_distance = 0.0
-            if touch_points.size() == 1:
-                last_pointer = touch_points.values()[0]
     elif event is InputEventScreenDrag:
         if not touch_points.has(event.index):
             return
-        var previous_position: Vector2 = touch_points[event.index]
+        var previous: Vector2 = touch_points[event.index]
         touch_points[event.index] = event.position
         if touch_points.size() >= 2:
             var points: Array = touch_points.values()
-            var new_distance: float = points[0].distance_to(points[1])
-            if pinch_distance > 0.0 and new_distance > 0.0:
-                var zoom_factor: float = new_distance / pinch_distance
-                zoom_value = clampf(zoom_value * zoom_factor, 0.55, 2.2)
-                camera.zoom = Vector2.ONE * zoom_value
-            pinch_distance = new_distance
-        elif touch_points.size() == 1:
-            if touch_press_position.distance_to(event.position) >= 12.0:
-                camera.position -= (event.position - previous_position) / zoom_value
+            var midpoint: Vector2 = (points[0] + points[1]) * 0.5
+            var distance: float = points[0].distance_to(points[1])
+            if pinch_distance > 0.0 and distance > 0.0:
+                _zoom_at_screen(midpoint, distance / pinch_distance)
+            pinch_distance = distance
+        else:
+            if touch_start.distance_to(event.position) > 12.0:
+                touch_moved = true
+                camera.position -= (event.position - previous) / zoom_value
 
 func _open_pause_menu() -> void:
     var dialog := ConfirmationDialog.new()
