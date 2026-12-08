@@ -6,6 +6,8 @@ const PLAYER_COLORS := [Color("#d93636"), Color("#2875d5"), Color("#3b9b55"), Co
 const TILE_W := 48.0
 const TILE_H := 24.0
 const UNIT_SPEED := 115.0
+const ZOOM_MIN := 0.28
+const ZOOM_MAX := 2.20
 const BUILDINGS := {
     "Barracks": {"texture":"barracks", "cost":1200, "size":Vector2(1.8, 1.8)},
     "Tower": {"texture":"watch_tower", "cost":600, "size":Vector2(1.15, 1.6)},
@@ -51,8 +53,6 @@ func _ready() -> void:
     _find_player_spawn()
     _build_world()
     _build_hud()
-    _create_starting_bases()
-    _spawn_test_units()
     _update_hud()
     call_deferred("_center_on_player")
 
@@ -180,7 +180,7 @@ class TerrainLayer:
 
     func _tile_color(terrain_name: String, x: int, y: int) -> Color:
         var base: Color = terrain_colors.get(terrain_name, terrain_colors["Grass"])
-        var variation := float((x * 17 + y * 31) % 9) * 0.006
+        var variation := float((x * 17 + y * 31) % 11) * 0.008
         return base.lightened(variation)
 
     func _iso(x: float, y: float) -> Vector2:
@@ -204,8 +204,12 @@ class TerrainLayer:
                 var kind := str(terrain.get("%d,%d" % [x, y], "Grass"))
                 var center := _iso(float(x), float(y))
                 var points := PackedVector2Array([center + Vector2(0, -half.y), center + Vector2(half.x, 0), center + Vector2(0, half.y), center + Vector2(-half.x, 0)])
-                draw_colored_polygon(points, _tile_color(kind, x, y))
-                draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), Color(0.12, 0.15, 0.10, 0.12), 0.65)
+                var tile_color := _tile_color(kind, x, y)
+                var lit_colors := PackedColorArray([tile_color.lightened(0.12), tile_color.darkened(0.025), tile_color.darkened(0.13), tile_color.lightened(0.055)])
+                draw_polygon(points, lit_colors)
+                draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), Color(0.10, 0.12, 0.08, 0.22), 0.8)
+                if kind in ["Water", "Deep Water"] and (x + y) % 3 == 0:
+                    draw_line(center + Vector2(-8, 0), center + Vector2(7, 0), Color(0.72, 0.88, 0.87, 0.20), 1.0)
         for obj in sorted_objects:
             var object_x := int(obj.get("x", 0))
             var object_y := int(obj.get("y", 0))
@@ -220,11 +224,18 @@ class TerrainLayer:
             if texture == null:
                 continue
             var center := _iso(float(obj.get("x", 0)) + 0.5, float(obj.get("y", 0)) + 0.5)
-            var draw_size := Vector2(42, 54)
+            var draw_size := Vector2(44, 52)
             if "tree" in key or "palm" in key or "pine" in key or "mountain" in key or "hill" in key:
-                draw_size = Vector2(62, 78)
+                draw_size = Vector2(66, 84)
             if key == "bridge": draw_size = Vector2(180, 52)
-            draw_texture_rect(texture, Rect2(center - Vector2(draw_size.x * 0.5, draw_size.y * 0.82), draw_size), false)
+            if key in ["waterfall", "stream"]: draw_size = Vector2(76, 92)
+            var object_scale := clampf(float(obj.get("scale", 1.0)), 0.65, 1.35)
+            var object_rotation := float(obj.get("rotation", 0.0))
+            draw_set_transform(center, object_rotation, Vector2.ONE * object_scale)
+            var shadow := PackedVector2Array([Vector2(-draw_size.x * 0.34, 0), Vector2(-draw_size.x * 0.18, -5), Vector2(draw_size.x * 0.18, -5), Vector2(draw_size.x * 0.34, 0), Vector2(draw_size.x * 0.18, 5), Vector2(-draw_size.x * 0.18, 5)])
+            draw_colored_polygon(shadow, Color(0.035, 0.045, 0.025, 0.28))
+            draw_texture_rect(texture, Rect2(Vector2(-draw_size.x * 0.5, -draw_size.y * 0.82), draw_size), false)
+            draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 class BattleBuilding:
     extends Node2D
@@ -300,23 +311,11 @@ func _build_hud() -> void:
     title.add_theme_color_override("font_color", GOLD)
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     row.add_child(title)
-    gold_label = Label.new()
-    gold_label.add_theme_color_override("font_color", GOLD)
-    row.add_child(gold_label)
-    units_label = Label.new()
-    units_label.text = "UNITS 3 / 180"
-    units_label.add_theme_color_override("font_color", CREAM)
-    row.add_child(units_label)
+    var test_label := Label.new()
+    test_label.text = "MAP VISUAL TEST"
+    test_label.add_theme_color_override("font_color", CREAM)
+    row.add_child(test_label)
     _button(row, "Ⅱ MENU", _open_pause_menu, 84)
-
-    selection_label = Label.new()
-    selection_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-    selection_label.offset_left = 12
-    selection_label.offset_right = -12
-    selection_label.offset_top = -116
-    selection_label.offset_bottom = -82
-    selection_label.add_theme_color_override("font_color", Color("#fff0c8"))
-    root.add_child(selection_label)
 
     var bottom := PanelContainer.new()
     bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -330,20 +329,18 @@ func _build_hud() -> void:
     map_name.add_theme_color_override("font_color", GOLD)
     map_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     bottom_row.add_child(map_name)
-    _button(bottom_row, "BUILD", _toggle_build_panel, 72)
     _button(bottom_row, "−", func(): _change_zoom(1.0 / 1.2), 38)
     _button(bottom_row, "+", func(): _change_zoom(1.2), 38)
     _button(bottom_row, "CENTER", _center_camera, 72)
 
     status_label = Label.new()
-    status_label.text = "Tap unit to select • tap ground to move • two fingers to zoom"
+    status_label.text = "MAP DETAIL TEST  •  Drag to pan  •  Pinch with 2 fingers to zoom"
     status_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     status_label.offset_left = 10
     status_label.offset_bottom = -80
     status_label.add_theme_color_override("font_color", CREAM)
     status_label.add_theme_font_size_override("font_size", 11)
     root.add_child(status_label)
-    _build_build_panel(root)
 
 func _build_build_panel(root: Control) -> void:
     build_panel = PanelContainer.new()
@@ -495,12 +492,12 @@ func _place_building(world: Vector2) -> void:
     _update_hud()
 
 func _change_zoom(factor: float) -> void:
-    zoom_value = clampf(zoom_value * factor, 0.35, 1.8)
+    zoom_value = clampf(zoom_value * factor, ZOOM_MIN, ZOOM_MAX)
     camera.zoom = Vector2.ONE * zoom_value
 
 func _zoom_at_screen(screen_position: Vector2, factor: float) -> void:
     var world_before := _screen_to_world(screen_position)
-    zoom_value = clampf(zoom_value * factor, 0.35, 1.8)
+    zoom_value = clampf(zoom_value * factor, ZOOM_MIN, ZOOM_MAX)
     camera.zoom = Vector2.ONE * zoom_value
     var viewport_center := get_viewport_rect().size * 0.5
     camera.position = world_before - (screen_position - viewport_center) / zoom_value
