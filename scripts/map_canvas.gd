@@ -27,15 +27,21 @@ var touch_start_position := Vector2.ZERO
 var touch_moved := false
 var touch_used_multitouch := false
 var object_textures: Dictionary = {}
+static var shared_object_textures: Dictionary = {}
 var layer_visibility := {"Base Terrain":true,"Nature":true,"Structures":true,"Units / Markers":true,"Player Spawns":true}
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
-    var dir := DirAccess.open("res://assets/objects")
-    if dir:
-        for sprite_file in dir.get_files():
-            if sprite_file.get_extension().to_lower() in ["png", "webp"]:
-                object_textures[sprite_file.get_basename()] = load("res://assets/objects/" + sprite_file)
+    if shared_object_textures.is_empty():
+        var dir := DirAccess.open("res://assets/objects")
+        if dir:
+            for sprite_file in dir.get_files():
+                if sprite_file.get_extension().to_lower() in ["png", "webp"]:
+                    var texture_path := "res://assets/objects/" + sprite_file
+                    var texture := ResourceLoader.load(texture_path) as Texture2D
+                    if texture != null:
+                        shared_object_textures[sprite_file.get_basename()] = texture
+    object_textures = shared_object_textures
     queue_redraw()
 
 func _map_width() -> int:
@@ -50,35 +56,52 @@ func _tile_size() -> float:
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO, size), Color("#17140e"))
     var ts := _tile_size()
-    var world_w := _map_width() * ts
-    var world_h := _map_height() * ts
+    var map_w := _map_width()
+    var map_h := _map_height()
+    var world_w := map_w * ts
+    var world_h := map_h * ts
+
+    # Convert the screen viewport to map-space and clamp it to the map.
+    var visible_world := Rect2(-pan / zoom, size / zoom)
+    var min_x := clampi(floori(visible_world.position.x / ts), 0, map_w - 1)
+    var min_y := clampi(floori(visible_world.position.y / ts), 0, map_h - 1)
+    var max_x := clampi(ceili(visible_world.end.x / ts), 0, map_w)
+    var max_y := clampi(ceili(visible_world.end.y / ts), 0, map_h)
+
     draw_set_transform(pan, 0.0, Vector2(zoom, zoom))
     draw_rect(Rect2(0, 0, world_w, world_h), Color("#a5a77c"))
 
     if bool(layer_visibility.get("Base Terrain", true)):
         var terrain: Dictionary = map_data.get("terrain", {})
-        for key in terrain:
-            var xy := str(key).split(",")
-            if xy.size() == 2:
-                draw_rect(Rect2(int(xy[0]) * ts, int(xy[1]) * ts, ts, ts), _terrain_color(str(terrain[key])))
+        for y in range(min_y, max_y):
+            for x in range(min_x, max_x):
+                var key := "%d,%d" % [x, y]
+                if terrain.has(key):
+                    draw_rect(Rect2(x * ts, y * ts, ts, ts), _terrain_color(str(terrain[key])))
 
     if show_grid:
         var grid_color := Color(0.18, 0.19, 0.12, 0.38)
-        for x in range(_map_width() + 1):
+        for x in range(min_x, max_x + 1):
             var px := x * ts
-            draw_line(Vector2(px, 0), Vector2(px, world_h), grid_color, 0.7)
-        for y in range(_map_height() + 1):
+            draw_line(Vector2(px, min_y * ts), Vector2(px, max_y * ts), grid_color, 0.7)
+        for y in range(min_y, max_y + 1):
             var py := y * ts
-            draw_line(Vector2(0, py), Vector2(world_w, py), grid_color, 0.7)
+            draw_line(Vector2(min_x * ts, py), Vector2(max_x * ts, py), grid_color, 0.7)
 
     var objects: Array = map_data.get("objects", [])
+    # Sprites can overhang their tile (bridges, trees), so retain a small safety margin.
+    var object_margin := ts * 4.0
+    var cull_rect := visible_world.grow(object_margin)
     for i in range(objects.size()):
         var obj: Dictionary = objects[i]
         var type_name := str(obj.get("type", "Object"))
         var layer := _object_layer(type_name)
         if not bool(layer_visibility.get(layer, true)):
             continue
-        var center := Vector2(float(obj.get("x", 0)) + 0.5, float(obj.get("y", 0)) + 0.5) * ts
+        var tile_position := Vector2(float(obj.get("x", 0)), float(obj.get("y", 0))) * ts
+        var center := tile_position + Vector2.ONE * (ts * 0.5)
+        if not cull_rect.has_point(center):
+            continue
         var key := type_name.to_lower().replace(" ", "_").replace("(", "").replace(")", "")
         var tex: Texture2D = object_textures.get(key)
         var rotation := float(obj.get("rotation", 0.0))
@@ -93,15 +116,18 @@ func _draw() -> void:
             draw_circle(center, ts * 0.34, _object_color(type_name))
             draw_arc(center, ts * 0.42, 0, TAU, 24, Color("#2c2113"), 1.5)
         if show_collision_preview and _is_blocking_object(type_name):
-            draw_rect(Rect2(Vector2(float(obj.get("x", 0)), float(obj.get("y", 0))) * ts, Vector2(ts, ts)), Color(0.85, 0.16, 0.10, 0.28), true)
-            draw_rect(Rect2(Vector2(float(obj.get("x", 0)), float(obj.get("y", 0))) * ts, Vector2(ts, ts)), Color("#d94a36"), false, 1.2)
+            var collision_rect := Rect2(tile_position, Vector2.ONE * ts)
+            draw_rect(collision_rect, Color(0.85, 0.16, 0.10, 0.28), true)
+            draw_rect(collision_rect, Color("#d94a36"), false, 1.2)
         if i == selected_object_index:
             draw_arc(center, ts * 0.72, 0, TAU, 32, Color("#ffe17a"), 2.2)
 
     if bool(layer_visibility.get("Player Spawns", true)):
         for spawn in map_data.get("spawns", []):
-            var idx := clampi(int(spawn.get("id", 1)) - 1, 0, 7)
             var center := Vector2(float(spawn.get("x", 0)) + 0.5, float(spawn.get("y", 0)) + 0.5) * ts
+            if not cull_rect.has_point(center):
+                continue
+            var idx := clampi(int(spawn.get("id", 1)) - 1, 0, 7)
             draw_circle(center, ts * 0.48, SPAWN_COLORS[idx])
             draw_arc(center, ts * 0.62, 0, TAU, 32, Color(1, 0.86, 0.42), 2.5)
             draw_string(ThemeDB.fallback_font, center + Vector2(-4, 5), str(idx + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
