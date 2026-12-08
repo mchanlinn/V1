@@ -29,7 +29,7 @@ const GOLD := Color("#e2b65e")
 const CREAM := Color("#f0dfbd")
 const PANEL := Color("#21140e")
 const OFFICIAL := [{"name":"River Crown Valley", "width":126, "height":126, "preview":"res://assets/official_frontier_map.png", "data":"res://assets/official_frontier_map.json", "kind":"Official"}]
-const FACTIONS := ["Burma", "Random"]
+const FACTIONS := ["Myanmar", "Japan", "Rome", "Random"]
 const COLORS := [Color("#d93636"), Color("#2875d5"), Color("#3b9b55"), Color("#e0bd35"), Color("#9b59b6"), Color("#27a7a7"), Color("#d47a35"), Color("#d7d7d7")]
 
 var players: Array[Dictionary] = []
@@ -41,6 +41,7 @@ var map_name_label: Label
 var map_meta_label: Label
 var gold_picker: OptionButton
 var speed_picker: OptionButton
+var ai_picker: OptionButton
 var status_label: Label
 var slot_rows: VBoxContainer
 var selected_spawn_slot := 0
@@ -56,7 +57,7 @@ func _ready() -> void:
 func _init_players() -> void:
     players.clear()
     for i in range(8):
-        players.append({"type":"Human" if i == 0 else ("Computer" if i == 1 else "Open"), "faction":"Burma" if i == 0 else "Random", "team":1 if i == 0 else (2 if i == 1 else 0), "color":i, "spawn":i if i < 2 else -1})
+        players.append({"type":"Human" if i == 0 else ("Computer" if i == 1 else "Open"), "faction":"Myanmar" if i == 0 else "Random", "team":1 if i == 0 else (2 if i == 1 else 0), "color":i, "spawn":i if i < 2 else -1})
 
 func _select_default_map() -> void:
     var m: Dictionary = OFFICIAL[0].duplicate(true)
@@ -136,8 +137,16 @@ func _build_ui() -> void:
     _small_label(gold_box, "STARTING GOLD")
     gold_picker = OptionButton.new()
     for g in ["10,000", "20,000", "40,000"]: gold_picker.add_item(g)
-    gold_picker.select(1)
+    gold_picker.select(0)
     gold_box.add_child(gold_picker)
+    var ai_box := VBoxContainer.new()
+    ai_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    settings.add_child(ai_box)
+    _small_label(ai_box, "AI DIFFICULTY")
+    ai_picker = OptionButton.new()
+    for difficulty in ["Easy", "Normal", "Hard"]: ai_picker.add_item(difficulty)
+    ai_picker.select(2)
+    ai_box.add_child(ai_picker)
 
     var right := _panel()
     right.custom_minimum_size.x = 360
@@ -196,7 +205,7 @@ func _build_ui() -> void:
     standard.disabled = true
     victory_box.add_child(standard)
     var note := Label.new()
-    note.text = "Standard victory only  •  Limited Superweapon မပါဝင်ပါ"
+    note.text = "Standard victory only"
     note.add_theme_font_size_override("font_size", 10)
     note.add_theme_color_override("font_color", Color("#cbb58f"))
     note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -494,6 +503,14 @@ func _play_game() -> void:
     if active.is_empty() or players[0].type != "Human":
         status_label.text = "Player 1 must be Human to start."
         return
+    var has_computer := false
+    for player_index in active:
+        if players[player_index].type == "Computer":
+            has_computer = true
+            break
+    if not has_computer:
+        status_label.text = "Add at least one Computer opponent to start a skirmish."
+        return
     var used := {}
     for i in active:
         var s := int(players[i].spawn)
@@ -506,7 +523,7 @@ func _play_game() -> void:
         status_label.text = "Selected map does not have enough spawn points. Choose another map or edit its spawns."
         return
     MapSession.selected_path = str(selected_map.get("path", ""))
-    MapSession.set_meta("skirmish_settings", {"players":players.duplicate(true), "starting_gold":[10000,20000,40000][gold_picker.selected], "game_speed":[1.0,1.5,2.0][speed_picker.selected], "map_name":selected_map.get("name","River Crown Valley"), "victory":"Standard"})
+    MapSession.set_meta("skirmish_settings", {"players":players.duplicate(true), "starting_gold":[10000,20000,40000][gold_picker.selected], "game_speed":[1.0,1.5,2.0][speed_picker.selected], "ai_difficulty":["Easy","Normal","Hard"][ai_picker.selected], "map_name":selected_map.get("name","River Crown Valley"), "victory":"Standard"})
     status_label.text = "Setup ready. Gameplay scene will be connected in the next gameplay milestone."
 
 func _panel() -> PanelContainer:
