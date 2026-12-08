@@ -26,22 +26,10 @@ var gesture_edit_started := false
 var touch_start_position := Vector2.ZERO
 var touch_moved := false
 var touch_used_multitouch := false
-var object_textures: Dictionary = {}
-static var shared_object_textures: Dictionary = {}
 var layer_visibility := {"Base Terrain":true,"Nature":true,"Structures":true,"Units / Markers":true,"Player Spawns":true}
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
-    if shared_object_textures.is_empty():
-        var dir := DirAccess.open("res://assets/objects")
-        if dir:
-            for sprite_file in dir.get_files():
-                if sprite_file.get_extension().to_lower() in ["png", "webp"]:
-                    var texture_path := "res://assets/objects/" + sprite_file
-                    var texture := ResourceLoader.load(texture_path) as Texture2D
-                    if texture != null:
-                        shared_object_textures[sprite_file.get_basename()] = texture
-    object_textures = shared_object_textures
     queue_redraw()
 
 func _map_width() -> int:
@@ -103,7 +91,7 @@ func _draw() -> void:
         if not cull_rect.has_point(center):
             continue
         var key := type_name.to_lower().replace(" ", "_").replace("(", "").replace(")", "")
-        var tex: Texture2D = object_textures.get(key)
+        var tex: Texture2D = AssetLibrary.get_object_texture(key)
         var rotation := float(obj.get("rotation", 0.0))
         if tex:
             var draw_size := Vector2(ts * 1.8, ts * 2.0)
