@@ -170,8 +170,8 @@ class TerrainLayer:
         var min_y := INF
         var max_y := -INF
         for point in corners:
-            var tile_x := (point.x / (TILE_W * 0.5) + point.y / (TILE_H * 0.5)) * 0.5
-            var tile_y := (point.y / (TILE_H * 0.5) - point.x / (TILE_W * 0.5)) * 0.5
+            var tile_x: float = (point.x / (TILE_W * 0.5) + point.y / (TILE_H * 0.5)) * 0.5
+            var tile_y: float = (point.y / (TILE_H * 0.5) - point.x / (TILE_W * 0.5)) * 0.5
             min_x = minf(min_x, tile_x)
             max_x = maxf(max_x, tile_x)
             min_y = minf(min_y, tile_y)
