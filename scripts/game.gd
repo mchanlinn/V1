@@ -134,6 +134,7 @@ class Marker:
 
 class BattleUnit:
     extends Node2D
+    const MOVE_SPEED := 115.0
     var unit_name := "Swordsman"
     var owner_color := Color("#d93636")
     var hp := 180
@@ -149,7 +150,7 @@ class BattleUnit:
                 position = move_target
                 has_move_target = false
             else:
-                position += offset.normalized() * minf(UNIT_MOVE_SPEED * delta, offset.length())
+                position += offset.normalized() * minf(MOVE_SPEED * delta, offset.length())
             queue_redraw()
 
     func move_to(destination: Vector2) -> void:
