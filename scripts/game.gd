@@ -130,7 +130,8 @@ class TerrainLayer:
     extends Node2D
     var map_data: Dictionary = {}
     var object_textures: Dictionary = {}
-    var sorted_objects: Array = []
+    const OBJECT_CHUNK_SIZE := 16
+    var object_chunks: Dictionary = {}
     var last_view_signature := Vector4(INF, INF, INF, INF)
     var terrain_colors := {
         "Grass": Color("#87965b"), "Dirt": Color("#98724d"), "Path": Color("#b89a68"),
@@ -143,9 +144,39 @@ class TerrainLayer:
             var path := "res://assets/objects/%s.png" % key
             if ResourceLoader.exists(path):
                 object_textures[key] = load(path)
-        sorted_objects = map_data.get("objects", []).duplicate(true)
-        sorted_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("x", 0)) + int(a.get("y", 0)) < int(b.get("x", 0)) + int(b.get("y", 0)))
+        _build_object_chunks()
         queue_redraw()
+
+    func _build_object_chunks() -> void:
+        object_chunks.clear()
+        var objects: Array = map_data.get("objects", [])
+        for obj in objects:
+            var tile_x := int(obj.get("x", 0))
+            var tile_y := int(obj.get("y", 0))
+            var chunk := Vector2i(floori(float(tile_x) / OBJECT_CHUNK_SIZE), floori(float(tile_y) / OBJECT_CHUNK_SIZE))
+            if not object_chunks.has(chunk):
+                object_chunks[chunk] = []
+            object_chunks[chunk].append(obj)
+
+    func _get_visible_objects(bounds: Vector4i) -> Array:
+        var visible_objects: Array = []
+        var min_chunk_x := maxi(0, floori(float(bounds.x) / OBJECT_CHUNK_SIZE))
+        var max_chunk_x := maxi(0, floori(float(bounds.y) / OBJECT_CHUNK_SIZE))
+        var min_chunk_y := maxi(0, floori(float(bounds.z) / OBJECT_CHUNK_SIZE))
+        var max_chunk_y := maxi(0, floori(float(bounds.w) / OBJECT_CHUNK_SIZE))
+        for chunk_y in range(min_chunk_y, max_chunk_y + 1):
+            for chunk_x in range(min_chunk_x, max_chunk_x + 1):
+                var chunk := Vector2i(chunk_x, chunk_y)
+                if object_chunks.has(chunk):
+                    visible_objects.append_array(object_chunks[chunk])
+        visible_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+            var a_depth := int(a.get("x", 0)) + int(a.get("y", 0))
+            var b_depth := int(b.get("x", 0)) + int(b.get("y", 0))
+            if a_depth == b_depth:
+                return int(a.get("x", 0)) < int(b.get("x", 0))
+            return a_depth < b_depth
+        )
+        return visible_objects
 
     func _process(_delta: float) -> void:
         var active_camera := get_viewport().get_camera_2d()
@@ -210,11 +241,10 @@ class TerrainLayer:
                 draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), Color(0.10, 0.12, 0.08, 0.22), 0.8)
                 if kind in ["Water", "Deep Water"] and (x + y) % 3 == 0:
                     draw_line(center + Vector2(-8, 0), center + Vector2(7, 0), Color(0.72, 0.88, 0.87, 0.20), 1.0)
-        for obj in sorted_objects:
+        var visible_objects := _get_visible_objects(Vector4i(min_x - 2, max_x + 2, min_y - 2, max_y + 2))
+        for obj in visible_objects:
             var object_x := int(obj.get("x", 0))
             var object_y := int(obj.get("y", 0))
-            if object_x < min_x - 2 or object_x > max_x + 2 or object_y < min_y - 2 or object_y > max_y + 2:
-                continue
             var object_name := str(obj.get("type", ""))
             var key := object_name.to_lower().replace(" ", "_").replace("(", "").replace(")", "")
             if key == "tree_(small)": key = "tree_small"
