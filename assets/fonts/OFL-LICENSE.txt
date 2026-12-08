@@ -1,0 +1,3 @@
+Noto Sans Myanmar is distributed under the SIL Open Font License 1.1.
+Copyright 2015-2022 Google LLC.
+See https://scripts.sil.org/OFL for the full license text.
