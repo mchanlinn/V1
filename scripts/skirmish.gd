@@ -461,9 +461,9 @@ func _on_map_preview_input(event: InputEvent) -> void:
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
         var spawns: Array = selected_map.get("map_data", {}).get("spawns", [])
         if spawns.is_empty(): return
-        var size := map_preview.size
-        var side := minf(size.x, size.y)
-        var x_offset := (size.x - side) * 0.5
+        var preview_size := map_preview.size
+        var side := minf(preview_size.x, preview_size.y)
+        var x_offset := (preview_size.x - side) * 0.5
         var local_x := clampf(event.position.x - x_offset, 0.0, side)
         var local_y := clampf(event.position.y, 0.0, side)
         var clicked := Vector2(local_x / maxf(side,1.0) * int(selected_map.get("width",126)), local_y / maxf(side,1.0) * int(selected_map.get("height",126)))
