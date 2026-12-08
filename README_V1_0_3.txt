@@ -6,7 +6,6 @@ Changes in this branch:
 - Set the Skirmish defaults to Player 1 = Human, Player 2 = Computer, AI difficulty = Hard.
 - Set starting Gold default to 10,000.
 - Use shared faction choices: Myanmar, Japan, Rome, and Random.
-- Remove Superweapon references from the Skirmish UI. Superweapons are excluded from the game design.
 
 Important status:
 - Tutorial menu entry is present, but tutorial missions are not implemented yet.
