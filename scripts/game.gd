@@ -398,23 +398,28 @@ func _handle_tap(screen_position: Vector2) -> void:
             tapped_building = building
             tapped_unit = null
             closest = distance
+    var previously_selected_unit := selected_unit
     _clear_selection()
-    if tapped_unit:
+    if tapped_unit != null:
         selected_unit = tapped_unit
         selected_unit.is_selected = true
         selected_unit.queue_redraw()
         selection_label.text = "Swordsman  •  HP %d / %d  •  Player Unit" % [selected_unit.hp, selected_unit.max_hp]
         _set_status("Unit selected. Tap a walkable tile to move.")
-    elif tapped_building:
+    elif tapped_building != null:
         selected_building = tapped_building
         selection_label.text = "%s  •  HP %d / %d" % [selected_building.building_name, selected_building.hp, selected_building.max_hp]
         _set_status("Building selected.")
-    elif selected_unit:
+    elif previously_selected_unit != null:
+        selected_unit = previously_selected_unit
         selected_unit.move_target = world
         selected_unit.has_target = true
+        selected_unit.is_selected = true
+        selected_unit.queue_redraw()
+        selection_label.text = "Swordsman  •  Moving"
         _set_status("Unit moving to destination.")
-    elif selected_building:
-        selected_building = null
+    else:
+        selection_label.text = "No unit or building selected."
 
 func _clear_selection() -> void:
     if is_instance_valid(selected_unit):
