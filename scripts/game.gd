@@ -298,6 +298,7 @@ func _build_hud() -> void:
     add_child(hud_layer)
     var root := Control.new()
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    root.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_layer.add_child(root)
     var top := PanelContainer.new()
     top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -335,6 +336,7 @@ func _build_hud() -> void:
 
     status_label = Label.new()
     status_label.text = "MAP DETAIL TEST  •  Drag to pan  •  Pinch with 2 fingers to zoom"
+    status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
     status_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     status_label.offset_left = 10
     status_label.offset_bottom = -80
@@ -528,6 +530,7 @@ func _unhandled_input(event: InputEvent) -> void:
                 touch_start = event.position
                 touch_moved = false
             elif touch_points.size() == 2:
+                touch_moved = true
                 var points: Array = touch_points.values()
                 pinch_distance = points[0].distance_to(points[1])
         else:
