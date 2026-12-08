@@ -139,8 +139,9 @@ func _show_main_menu() -> void:
 func _show_single_player() -> void:
     _clear_content()
     _add_heading("SINGLE PLAYER")
-    _add_menu_button("HISTORY", func(): _show_notice("HISTORY", "The historical campaign will be available in a future update."))
     _add_menu_button("SKIRMISH", func(): get_tree().change_scene_to_file("res://scenes/skirmish.tscn"))
+    _add_menu_button("TUTORIAL", func(): _show_notice("TUTORIAL", "The guided training missions are being prepared. Tutorial lessons will be added in a future update."))
+    _add_menu_button("CONTINUE", func(): _show_notice("CONTINUE", "No saved match is available yet."))
     _add_back_button()
 
 func _show_multiplayer() -> void:
