@@ -47,11 +47,13 @@ func _draw_spawn_markers() -> void:
         child.queue_free()
     var spawns: Array = map_data.get("spawns", [])
     var players: Array = settings.get("players", [])
-    var tile_size := float(map_data.get("tile_size", 16))
+    var map_width := maxf(float(map_data.get("width", 126) - 1), 1.0)
+    var map_height := maxf(float(map_data.get("height", 126) - 1), 1.0)
+    var texture_size := map_sprite.texture.get_size() if map_sprite.texture else Vector2(1024, 1024)
     for i in range(spawns.size()):
         var spawn: Dictionary = spawns[i]
         var marker := Marker.new()
-        marker.position = Vector2(float(spawn.get("x", 0)), float(spawn.get("y", 0))) * tile_size
+        marker.position = Vector2((float(spawn.get("x", 0)) / map_width - 0.5) * texture_size.x, (float(spawn.get("y", 0)) / map_height - 0.5) * texture_size.y)
         marker.player_number = i + 1
         marker.tint = Color("#d8ad55")
         for p in players:
