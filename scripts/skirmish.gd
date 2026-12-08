@@ -524,7 +524,17 @@ func _play_game() -> void:
         return
     MapSession.selected_path = str(selected_map.get("path", ""))
     MapSession.set_meta("skirmish_settings", {"players":players.duplicate(true), "starting_gold":[10000,20000,40000][gold_picker.selected], "game_speed":[1.0,1.5,2.0][speed_picker.selected], "ai_difficulty":["Easy","Normal","Hard"][ai_picker.selected], "map_name":selected_map.get("name","River Crown Valley"), "map_data":selected_map.get("map_data", {}).duplicate(true), "map_preview":str(selected_map.get("preview","res://assets/official_frontier_map.png")), "victory":"Standard"})
-    get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+    status_label.text = "Loading battlefield..."
+    var game_scene := ResourceLoader.load("res://scenes/game.tscn") as PackedScene
+    if game_scene == null:
+        status_label.text = "Cannot load Game Scene. Check Godot Output for script/scene errors."
+        push_error("Burma: Last Kings: Failed to load res://scenes/game.tscn")
+        return
+    var change_error: Error = get_tree().change_scene_to_packed(game_scene)
+    if change_error != OK:
+        status_label.text = "Could not enter battlefield. Scene error: %s" % error_string(change_error)
+        push_error("Burma: Last Kings: change_scene_to_packed failed: %s" % error_string(change_error))
 
 func _panel() -> PanelContainer:
     var p := PanelContainer.new()
