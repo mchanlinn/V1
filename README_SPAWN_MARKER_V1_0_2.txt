@@ -12,6 +12,5 @@ Changes:
 - Map Manager official map description updated to 8-player skirmish test map.
 
 Starting Gold remains 10,000 / 20,000 / 40,000 (default 20,000).
-Limited Superweapon remains excluded.
 
 Runtime note: Godot Engine is not available in this build environment, so this package has been structurally inspected and ZIP integrity checked, but requires import/run testing in Godot on the target device.
