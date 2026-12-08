@@ -143,8 +143,8 @@ class TerrainLayer:
                 object_textures[key] = load(path)
         queue_redraw()
 
-    func _tile_color(name: String, x: int, y: int) -> Color:
-        var base: Color = terrain_colors.get(name, terrain_colors["Grass"])
+    func _tile_color(terrain_name: String, x: int, y: int) -> Color:
+        var base: Color = terrain_colors.get(terrain_name, terrain_colors["Grass"])
         var variation := float((x * 17 + y * 31) % 9) * 0.006
         return base.lightened(variation)
 
@@ -170,8 +170,8 @@ class TerrainLayer:
         var sorted_objects := objects.duplicate(true)
         sorted_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("x", 0)) + int(a.get("y", 0)) < int(b.get("x", 0)) + int(b.get("y", 0)))
         for obj in sorted_objects:
-            var name := str(obj.get("type", ""))
-            var key := name.to_lower().replace(" ", "_").replace("(", "").replace(")", "")
+            var object_name := str(obj.get("type", ""))
+            var key := object_name.to_lower().replace(" ", "_").replace("(", "").replace(")", "")
             if key == "tree_(small)": key = "tree_small"
             if key == "tree_(medium)": key = "tree_medium"
             if key == "tree_(large)": key = "tree_large"
@@ -320,19 +320,19 @@ func _build_build_panel(root: Control) -> void:
     heading.text = "BUILD STRUCTURE"
     heading.add_theme_color_override("font_color", GOLD)
     list.add_child(heading)
-    for name in BUILDINGS:
-        var data: Dictionary = BUILDINGS[name]
-        _button(list, "%s  •  %s G" % [name, _format_gold(int(data.cost))], func(): _choose_building(name), 180)
+    for building_key in BUILDINGS:
+        var data: Dictionary = BUILDINGS[building_key]
+        _button(list, "%s  •  %s G" % [building_key, _format_gold(int(data.cost))], func(): _choose_building(building_key), 180)
 
 func _toggle_build_panel() -> void:
     build_panel.visible = not build_panel.visible
     if build_panel.visible:
         _set_status("Choose a structure, then tap a clear land tile.")
 
-func _choose_building(name: String) -> void:
-    build_mode = name
+func _choose_building(building_name: String) -> void:
+    build_mode = building_name
     build_panel.visible = false
-    _set_status("Place %s: tap an open land tile. Tap BUILD to cancel." % name)
+    _set_status("Place %s: tap an open land tile. Tap BUILD to cancel." % building_name)
 
 func _panel_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
