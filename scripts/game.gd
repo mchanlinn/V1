@@ -15,6 +15,8 @@ var status_label: Label
 var zoom_value := 1.0
 var drag_active := false
 var last_pointer := Vector2.ZERO
+var touch_points: Dictionary = {}
+var pinch_distance := 0.0
 
 func _ready() -> void:
     settings = get_node("/root/MapSession").get_meta("skirmish_settings", {})
@@ -131,7 +133,7 @@ func _build_hud() -> void:
     _add_button(bottom_row, "CENTER", _center_camera, 82)
 
     status_label = Label.new()
-    status_label.text = "Battlefield loaded • Drag to move camera • Use + / − to zoom"
+    status_label.text = "1 finger: move camera  •  2 fingers: pinch to zoom"
     status_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     status_label.offset_left = 12
     status_label.offset_bottom = -82
@@ -184,13 +186,41 @@ func _unhandled_input(event: InputEvent) -> void:
         if event.button_index == MOUSE_BUTTON_LEFT:
             drag_active = event.pressed
             last_pointer = event.position
+        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+            _change_zoom(0.1)
+        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+            _change_zoom(-0.1)
     elif event is InputEventMouseMotion and drag_active:
         camera.position -= event.relative / zoom_value
     elif event is InputEventScreenTouch:
-        drag_active = event.pressed
-        last_pointer = event.position
-    elif event is InputEventScreenDrag and drag_active:
-        camera.position -= event.relative / zoom_value
+        if event.pressed:
+            touch_points[event.index] = event.position
+            if touch_points.size() == 2:
+                var points: Array = touch_points.values()
+                pinch_distance = points[0].distance_to(points[1])
+            elif touch_points.size() == 1:
+                last_pointer = event.position
+        else:
+            touch_points.erase(event.index)
+            if touch_points.size() < 2:
+                pinch_distance = 0.0
+            if touch_points.size() == 1:
+                last_pointer = touch_points.values()[0]
+    elif event is InputEventScreenDrag:
+        if not touch_points.has(event.index):
+            return
+        var previous_position: Vector2 = touch_points[event.index]
+        touch_points[event.index] = event.position
+        if touch_points.size() >= 2:
+            var points: Array = touch_points.values()
+            var new_distance := points[0].distance_to(points[1])
+            if pinch_distance > 0.0 and new_distance > 0.0:
+                var zoom_factor := new_distance / pinch_distance
+                zoom_value = clampf(zoom_value * zoom_factor, 0.55, 2.2)
+                camera.zoom = Vector2.ONE * zoom_value
+            pinch_distance = new_distance
+        else:
+            camera.position -= (event.position - previous_position) / zoom_value
 
 func _open_pause_menu() -> void:
     var dialog := ConfirmationDialog.new()
