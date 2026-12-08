@@ -130,7 +130,9 @@ class TerrainLayer:
     extends Node2D
     var map_data: Dictionary = {}
     var object_textures: Dictionary = {}
-    var terrain_colors := {
+    var sorted_objects: Array = []
+    var last_view_signature := Vector4(INF, INF, INF, INF)
+    var terrain_colors :=
         "Grass": Color("#87965b"), "Dirt": Color("#98724d"), "Path": Color("#b89a68"),
         "Rocky": Color("#777866"), "Water": Color("#477f91"), "Deep Water": Color("#28586e"),
         "Sand": Color("#c7b078"), "Forest": Color("#526d43"), "Hill": Color("#788653")
@@ -141,7 +143,40 @@ class TerrainLayer:
             var path := "res://assets/objects/%s.png" % key
             if ResourceLoader.exists(path):
                 object_textures[key] = load(path)
+        sorted_objects = map_data.get("objects", []).duplicate(true)
+        sorted_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("x", 0)) + int(a.get("y", 0)) < int(b.get("x", 0)) + int(b.get("y", 0)))
         queue_redraw()
+
+    func _process(_delta: float) -> void:
+        var active_camera := get_viewport().get_camera_2d()
+        if active_camera == null:
+            return
+        var signature := Vector4(active_camera.global_position.x, active_camera.global_position.y, active_camera.zoom.x, active_camera.zoom.y)
+        if signature != last_view_signature:
+            last_view_signature = signature
+            queue_redraw()
+
+    func _visible_tile_bounds(width: int, height: int) -> Vector4i:
+        var inverse_transform := get_global_transform_with_canvas().affine_inverse()
+        var viewport_size := get_viewport_rect().size
+        var corners := [
+            inverse_transform * Vector2.ZERO,
+            inverse_transform * Vector2(viewport_size.x, 0.0),
+            inverse_transform * viewport_size,
+            inverse_transform * Vector2(0.0, viewport_size.y)
+        ]
+        var min_x := INF
+        var max_x := -INF
+        var min_y := INF
+        var max_y := -INF
+        for point in corners:
+            var tile_x := (point.x / (TILE_W * 0.5) + point.y / (TILE_H * 0.5)) * 0.5
+            var tile_y := (point.y / (TILE_H * 0.5) - point.x / (TILE_W * 0.5)) * 0.5
+            min_x = minf(min_x, tile_x)
+            max_x = maxf(max_x, tile_x)
+            min_y = minf(min_y, tile_y)
+            max_y = maxf(max_y, tile_y)
+        return Vector4i(maxi(0, floori(min_x) - 3), mini(width - 1, ceili(max_x) + 3), maxi(0, floori(min_y) - 3), mini(height - 1, ceili(max_y) + 3))
 
     func _tile_color(terrain_name: String, x: int, y: int) -> Color:
         var base: Color = terrain_colors.get(terrain_name, terrain_colors["Grass"])
@@ -155,21 +190,27 @@ class TerrainLayer:
         var width := int(map_data.get("width", 126))
         var height := int(map_data.get("height", 126))
         var terrain: Dictionary = map_data.get("terrain", {})
+        var bounds := _visible_tile_bounds(width, height)
+        var min_x := bounds.x
+        var max_x := bounds.y
+        var min_y := bounds.z
+        var max_y := bounds.w
         var half := Vector2(TILE_W * 0.5, TILE_H * 0.5)
-        for diagonal in range(width + height - 1):
-            var min_x := maxi(0, diagonal - height + 1)
-            var max_x := mini(width - 1, diagonal)
-            for x in range(min_x, max_x + 1):
+        for diagonal in range(min_x + min_y, max_x + max_y + 1):
+            var first_x := maxi(min_x, diagonal - max_y)
+            var last_x := mini(max_x, diagonal - min_y)
+            for x in range(first_x, last_x + 1):
                 var y := diagonal - x
                 var kind := str(terrain.get("%d,%d" % [x, y], "Grass"))
                 var center := _iso(float(x), float(y))
                 var points := PackedVector2Array([center + Vector2(0, -half.y), center + Vector2(half.x, 0), center + Vector2(0, half.y), center + Vector2(-half.x, 0)])
                 draw_colored_polygon(points, _tile_color(kind, x, y))
                 draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), Color(0.12, 0.15, 0.10, 0.12), 0.65)
-        var objects: Array = map_data.get("objects", [])
-        var sorted_objects := objects.duplicate(true)
-        sorted_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("x", 0)) + int(a.get("y", 0)) < int(b.get("x", 0)) + int(b.get("y", 0)))
         for obj in sorted_objects:
+            var object_x := int(obj.get("x", 0))
+            var object_y := int(obj.get("y", 0))
+            if object_x < min_x - 2 or object_x > max_x + 2 or object_y < min_y - 2 or object_y > max_y + 2:
+                continue
             var object_name := str(obj.get("type", ""))
             var key := object_name.to_lower().replace(" ", "_").replace("(", "").replace(")", "")
             if key == "tree_(small)": key = "tree_small"
