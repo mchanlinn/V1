@@ -132,7 +132,7 @@ class TerrainLayer:
     var object_textures: Dictionary = {}
     var sorted_objects: Array = []
     var last_view_signature := Vector4(INF, INF, INF, INF)
-    var terrain_colors :=
+    var terrain_colors := {
         "Grass": Color("#87965b"), "Dirt": Color("#98724d"), "Path": Color("#b89a68"),
         "Rocky": Color("#777866"), "Water": Color("#477f91"), "Deep Water": Color("#28586e"),
         "Sand": Color("#c7b078"), "Forest": Color("#526d43"), "Hill": Color("#788653")
