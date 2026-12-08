@@ -28,7 +28,7 @@ class SpawnMarkerOverlay:
 const GOLD := Color("#e2b65e")
 const CREAM := Color("#f0dfbd")
 const PANEL := Color("#21140e")
-const OFFICIAL := [{"name":"River Crown Valley", "width":126, "height":126, "preview":"res://assets/official_frontier_map.png", "data":"res://assets/official_frontier_map.json", "kind":"Official"}]
+const OFFICIAL := [{"name":"Official Test Map — 1v1", "width":126, "height":126, "preview":"res://assets/official_frontier_map.png", "data":"res://assets/official_frontier_map.json", "kind":"Official Test"}]
 const FACTIONS := ["Myanmar", "Japan", "Rome", "Random"]
 const COLORS := [Color("#d93636"), Color("#2875d5"), Color("#3b9b55"), Color("#e0bd35"), Color("#9b59b6"), Color("#27a7a7"), Color("#d47a35"), Color("#d7d7d7")]
 
@@ -334,11 +334,7 @@ func _build_map_dialog() -> void:
     var official_page := VBoxContainer.new()
     tabs.add_child(official_page)
     tabs.set_tab_title(0, "OFFICIAL MAPS")
-    _add_map_choice(official_page, "River Crown Valley", "126 × 126  •  8 Spawn Slots  •  Land", "res://assets/official_frontier_map.png", true)
-    var unofficial_page := VBoxContainer.new()
-    tabs.add_child(unofficial_page)
-    tabs.set_tab_title(1, "UNOFFICIAL MAPS")
-    _load_unofficial_choices(unofficial_page)
+    _add_map_choice(official_page, "Official Test Map — 1v1", "126 × 126  •  2 Spawn Slots  •  Visual Test", "res://assets/official_frontier_map.png", true)
     _button(root, "CONFIRM MAP", func(): map_dialog.hide(); _refresh_map_preview(); _refresh_slots(), 150)
 
 func _add_map_choice(parent: VBoxContainer, title_text: String, detail: String, image_path: String, official: bool, path: String = "") -> void:
